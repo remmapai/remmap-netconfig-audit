@@ -1,3 +1,3 @@
-"""remmap-netconfig-audit: offline router and switch configuration security auditor."""
+"""Offline security auditor for router, switch, and firewall configurations."""
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"

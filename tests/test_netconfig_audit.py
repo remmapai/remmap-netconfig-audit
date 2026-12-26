@@ -25,7 +25,7 @@ from remmap_netconfig_audit.rules import RULES, Finding, meets_threshold
 
 ROOT = Path(__file__).resolve().parent.parent
 EX = ROOT / "examples"
-VENDORS = ["cisco-ios", "cisco-nxos", "arista-eos", "juniper-junos", "frr"]
+VENDORS = ["cisco-ios", "cisco-nxos", "cisco-asa", "arista-eos", "juniper-junos", "paloalto-panos", "frr"]
 
 
 def run_cli(args, stdin: str | None = None):
@@ -73,7 +73,7 @@ class NoNetwork(unittest.TestCase):
 class TestExamples(NoNetwork):
     def test_examples_exist(self):
         for v in VENDORS:
-            self.assertTrue((EX / ("%s-safe.%s" % (v, "conf" if v in ("juniper-junos", "frr") else "cfg"))).exists(), v)
+            self.assertTrue((EX / ("%s-safe.%s" % (v, "conf" if v in ("juniper-junos", "paloalto-panos", "frr") else "cfg"))).exists(), v)
 
     def test_safe_examples_have_zero_findings(self):
         for p in sorted(EX.glob("*-safe.*")):
@@ -367,7 +367,7 @@ class TestControlPlane(NoNetwork):
 class TestInputs(NoNetwork):
     def test_directory(self):
         rep = audit_paths([str(EX)])
-        self.assertEqual(rep["summary"]["files"], 10)
+        self.assertEqual(rep["summary"]["files"], 14)
 
     def test_missing_path(self):
         rep = audit_paths([str(EX / "does-not-exist.cfg")])
@@ -573,7 +573,7 @@ class TestMCP(NoNetwork):
 
 class TestRules(NoNetwork):
     def test_rule_ids(self):
-        self.assertEqual(list(RULES), ["NET%03d" % i for i in range(21)])
+        self.assertEqual(list(RULES), ["NET%03d" % i for i in range(29)])
 
     def test_threshold(self):
         info = [Finding("NET015", "p", "m")]

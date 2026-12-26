@@ -21,8 +21,8 @@ _VENDOR = {"type": "string", "enum": VENDOR_CHOICES, "description": "Configurati
 TOOLS = [
     {
         "name": "audit_config",
-        "description": "Offline security audit of router or switch configuration text (Cisco IOS/NX-OS, Arista EOS, "
-                       "Juniper JunOS, FRRouting). Returns findings with rule ids, severities and line numbers.",
+        "description": "Offline security audit of router, switch, or firewall configuration text (Cisco IOS/NX-OS/ASA, Arista EOS, "
+                       "Juniper JunOS, Palo Alto PAN-OS, FRRouting) with ACL, CIS, and PQC checks.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -30,6 +30,7 @@ TOOLS = [
                 "vendor": _VENDOR,
                 "name": {"type": "string", "description": "Optional label used as the file path in results."},
                 "format": _FORMAT,
+                "fix": {"type": "boolean", "description": "Include vendor remediation diffs (default: false)."},
             },
             "required": ["config"],
         },
@@ -95,7 +96,7 @@ def call_tool(name: str, args: dict) -> tuple[Any, bool]:
         label = args.get("name", "<config>")
         if not isinstance(label, str):
             raise ValueError("name must be a string")
-        rep = audit_config_text(args["config"], vendor, label or "<config>")
+        rep = audit_config_text(args["config"], vendor, label or "<config>", fix=bool(args.get("fix", False)))
         return _fmt(rep, fmt), False
     if name == "audit_file":
         if "paths" not in args:
@@ -107,7 +108,7 @@ def call_tool(name: str, args: dict) -> tuple[Any, bool]:
             raise ValueError("paths must be a non-empty array of strings")
         if any(p == "-" for p in paths):
             raise ValueError("stdin ('-') is not supported over MCP; pass file paths")
-        rep = audit_paths(paths, vendor)
+        rep = audit_paths(paths, vendor, fix=bool(args.get("fix", False)))
         return _fmt(rep, fmt), _rejected(rep)
     raise LookupError(name)
 

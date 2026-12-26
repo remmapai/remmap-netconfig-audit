@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "remmap-netconfig-audit"
-version = "0.1.1"
-description = "Offline security auditor for router and switch configurations (Cisco IOS/IOS XE, Cisco NX-OS, Arista EOS, Juniper JunOS, FRRouting): management plane, OSPF and BGP routing security, and control-plane hardening checks, with SARIF output, a GitHub Action and a stdio MCP server."
+version = "0.2.0"
+description = "Offline security auditor for router, switch, and firewall configurations (Cisco IOS/IOS XE, Cisco NX-OS, Cisco ASA, Arista EOS, Juniper JunOS, Palo Alto PAN-OS, FRRouting): ACL analysis, CIS Benchmark mapping, Post-Quantum Cryptography (PQC) readiness, OSPF/BGP routing security, remediation diffs, SARIF 2.1.0, GitHub Action, and MCP server."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -24,6 +24,11 @@ keywords = [
   "bgp",
   "sarif",
   "mcp",
+  "cisco-asa",
+  "palo-alto",
+  "acl",
+  "cis-benchmark",
+  "post-quantum",
 ]
 classifiers = [
   "Development Status :: 4 - Beta",

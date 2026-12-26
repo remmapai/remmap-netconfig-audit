@@ -1,5 +1,5 @@
 name: "RemMap Netconfig Audit"
-description: "Offline router, switch, OSPF, and BGP config auditor for Cisco IOS/NX-OS, Arista EOS, Juniper Junos, and FRR with SARIF."
+description: "Offline router, switch, and firewall config auditor (Cisco IOS/NX-OS/ASA, Arista EOS, JunOS, PAN-OS, FRR) with ACL, CIS, PQC, and SARIF."
 author: "RemMap"
 branding:
   icon: "shield"
@@ -11,7 +11,7 @@ inputs:
     required: false
     default: "."
   vendor:
-    description: "Configuration syntax: auto, cisco-ios, cisco-nxos, arista-eos, juniper-junos or frr."
+    description: "Configuration syntax: auto, cisco-ios, cisco-nxos, cisco-asa, arista-eos, juniper-junos, paloalto-panos, or frr."
     required: false
     default: "auto"
   fail-on:

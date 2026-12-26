@@ -5,7 +5,10 @@ from __future__ import annotations
 import ipaddress
 import re
 
-from .parser import Block, Line, junos_statements, parse_lines, top_blocks
+from .acl import analyze_cisco_acls, analyze_junos_filters, analyze_panos_rulebase
+from .cis import get_cis_controls, get_pqc_standards, get_remediation
+from .parser import Block, Line, junos_statements, panos_statements, parse_lines, top_blocks
+from .pqc import check_cisco_pqc, check_junos_pqc, check_panos_pqc
 from .rules import Finding
 
 CISCO_LIKE = ("cisco-ios", "cisco-nxos", "arista-eos")
@@ -35,7 +38,17 @@ class Ctx:
         self.findings: list[Finding] = []
 
     def add(self, rule: str, message: str, line: int | None = None, severity: str = "") -> None:
-        self.findings.append(Finding(rule, self.path, message, severity, line, self.vendor))
+        extra: dict = {}
+        cis = get_cis_controls(rule, self.vendor)
+        if cis:
+            extra["cis_controls"] = cis
+        stds = get_pqc_standards(rule)
+        if stds:
+            extra["standards"] = stds
+        rem = get_remediation(rule, self.vendor)
+        if rem:
+            extra["remediation"] = rem
+        self.findings.append(Finding(rule, self.path, message, severity, line, self.vendor, extra))
 
     def find(self, pattern: str) -> list[Line]:
         rx = re.compile(pattern)
@@ -749,6 +762,92 @@ def audit_junos(c: Ctx) -> None:
     ssh = j.find(r"^system services ssh protocol-version v1\b|^system services ssh protocol-version \[\s*v1")
     for ln in ssh:
         add("NET017", "SSH version 1 is permitted.", ln.no)
+    analyze_junos_filters(c, j.s)
+    check_junos_pqc(c, j.s)
+
+
+# --------------------------------------------------------------------------
+# Cisco ASA
+# --------------------------------------------------------------------------
+
+def audit_asa(c: Ctx) -> None:
+    add = c.add
+    for ln in c.find(r"^telnet\s+\S+"):
+        add("NET001", "Telnet management access is enabled (%s)." % ln.text, ln.no)
+    for ln in c.find(r"^snmp-server community\s+\S+"):
+        toks = ln.text.split()
+        name = _unquote(toks[2])
+        if name.lower() in DEFAULT_COMMUNITIES:
+            add("NET003", "Default SNMP community string '%s' is configured." % name, ln.no, "error")
+        else:
+            add("NET003", "SNMPv1/v2c community '%s' is configured; prefer SNMPv3." % name, ln.no)
+    for ln in c.lines:
+        t = ln.text
+        if re.match(r"^(enable password|passwd)\s+\S+", t) and not re.search(r"\b(encrypted|pbkdf2)\b", t):
+            add("NET004", "ASA password is not stored with strong hashing (use pbkdf2 / encrypted).", ln.no, "error")
+        elif re.match(r"^username\s+\S+\s+password\s+\S+", t) and not re.search(r"\b(encrypted|pbkdf2)\b", t):
+            add("NET004", "ASA user password is not stored with strong hashing (use pbkdf2 / encrypted).", ln.no, "error")
+    if not c.has(r"^aaa authentication (ssh|http|enable|serial) console\b"):
+        add("NET011", "AAA authentication is not configured for ASA management access.")
+    if not c.has(r"^logging host\s+\S+\s+\S+"):
+        add("NET012", "No remote syslog server is configured (logging host missing).")
+    ntp_servers = c.find(r"^ntp server\s+\S+")
+    if not ntp_servers:
+        add("NET013", "No NTP server is configured.")
+    elif not c.has(r"^ntp authenticate\b"):
+        add("NET013", "NTP is configured without authentication (ntp authenticate missing).", ntp_servers[0].no)
+    ssh_lines = c.find(r"^ssh\s+\d+\.\d+\.\d+\.\d+\s+\d+\.\d+\.\d+\.\d+\s+\S+")
+    for ln in ssh_lines:
+        if re.match(r"^ssh\s+0\.0\.0\.0\s+0\.0\.0\.0\s+", ln.text):
+            add("NET016", "SSH management permits any source (%s)." % ln.text, ln.no)
+    for ln in c.find(r"^http\s+0\.0\.0\.0\s+0\.0\.0\.0\s+"):
+        add("NET016", "ASDM/HTTPS management permits any source (%s)." % ln.text, ln.no)
+    if not ssh_lines:
+        add("NET018", "No restricted SSH management subnet (ssh <net> <mask> <iface>) is configured.")
+    for ln in c.find(r"^ssh version 1\b"):
+        add("NET017", "SSH version 1 is permitted (ssh version 1).", ln.no)
+    analyze_cisco_acls(c, is_asa=True)
+    check_cisco_pqc(c, is_asa=True)
+
+
+# --------------------------------------------------------------------------
+# Palo Alto PAN-OS (set format)
+# --------------------------------------------------------------------------
+
+def audit_panos(c: Ctx) -> None:
+    stmts = panos_statements(c.lines)
+    p = JCtx(c, stmts)
+    add = c.add
+    for ln in p.find(r"^deviceconfig system service disable-telnet no\b|^network profiles interface-management-profile \S+ telnet yes\b"):
+        add("NET001", "Telnet management is enabled (%s)." % ln.text, ln.no)
+    for ln in p.find(r"^deviceconfig system service disable-http no\b|^network profiles interface-management-profile \S+ http yes\b"):
+        add("NET002", "Unencrypted HTTP management is enabled (%s)." % ln.text, ln.no)
+    for ln in p.find(r"^deviceconfig system snmp-setting access-setting version v2c snmp-community-string (\S+)"):
+        name = _unquote(ln.text.split()[-1])
+        if name.lower() in DEFAULT_COMMUNITIES:
+            add("NET003", "Default SNMPv2c community string '%s' is configured." % name, ln.no, "error")
+        else:
+            add("NET003", "SNMPv2c community '%s' is configured; prefer SNMPv3." % name, ln.no)
+    for ln in p.find(r"^mgt-config users \S+ password\s+\S+"):
+        add("NET004", "Plaintext administrator password configured; use phash.", ln.no, "error")
+    if not p.has(r"^(deviceconfig system authentication-profile|mgt-config users \S+ authentication-profile|shared authentication-profile)\b"):
+        add("NET011", "No central AAA authentication-profile is configured for PAN-OS management.")
+    if not p.has(r"^shared log-settings syslog\b"):
+        add("NET012", "No remote syslog server profile is configured (shared log-settings syslog missing).")
+    ntp = p.find(r"^deviceconfig system ntp-servers primary-ntp-server ntp-server-address \S+")
+    if not ntp:
+        add("NET013", "No NTP server is configured.")
+    elif not p.has(r"^deviceconfig system ntp-servers primary-ntp-server authentication-type (symmetric-key|autokey)\b"):
+        add("NET013", "NTP is configured without authentication (symmetric-key or autokey missing).", ntp[0].no)
+    perm_ips = p.find(r"^deviceconfig system permitted-ip \S+")
+    if not perm_ips:
+        add("NET018", "No management permitted-ip restriction is configured (deviceconfig system permitted-ip missing).")
+    for ln in perm_ips:
+        tok = ln.text.split()[-1]
+        if tok in ("0.0.0.0/0", "::/0"):
+            add("NET016", "Management permitted-ip allows any source (%s)." % tok, ln.no)
+    analyze_panos_rulebase(c, stmts)
+    check_panos_pqc(c, stmts)
 
 
 def audit_text(text: str, path: str, vendor: str = "auto") -> tuple[str, list[Finding]]:
@@ -761,9 +860,15 @@ def audit_text(text: str, path: str, vendor: str = "auto") -> tuple[str, list[Fi
         audit_junos(c)
     elif vendor == "frr":
         audit_frr(c)
+    elif vendor == "cisco-asa":
+        audit_asa(c)
+    elif vendor == "paloalto-panos":
+        audit_panos(c)
     else:
         for fn in CISCO_CHECKS:
             fn(c)
         peers, groups = cisco_bgp_peers(c)
         check_bgp(c, peers, groups)
+        analyze_cisco_acls(c, is_asa=False)
+        check_cisco_pqc(c, is_asa=False)
     return vendor, c.findings

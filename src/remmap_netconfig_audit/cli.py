@@ -24,8 +24,9 @@ class Parser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = Parser(
         prog="remmap-netconfig-audit",
-        description="Offline security audit of router and switch configurations (Cisco IOS/IOS XE, Cisco NX-OS, "
-                    "Arista EOS, Juniper JunOS and FRRouting). No network calls are made.",
+        description="Offline security audit of router, switch, and firewall configurations (Cisco IOS/IOS XE, "
+                    "Cisco NX-OS, Cisco ASA, Arista EOS, Juniper JunOS, Palo Alto PAN-OS, and FRRouting). "
+                    "No network calls are made.",
     )
     parser.add_argument("--version", action="version", version="remmap-netconfig-audit " + __version__)
     sub = parser.add_subparsers(dest="command", parser_class=Parser)
@@ -39,6 +40,16 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--output", metavar="FILE", help="Write the report to FILE instead of stdout.")
     a.add_argument("--fail-on", choices=["error", "warning", "none"], default="none",
                    help="Exit with code 2 if any finding is at or above this severity (default: none).")
+    a.add_argument("--fix", action="store_true",
+                   help="Include vendor-specific remediation CLI diffs in text/JSON output.")
+    a.add_argument("--baseline", metavar="FILE",
+                   help="Suppress findings whose fingerprints are recorded in baseline FILE.")
+    a.add_argument("--write-baseline", metavar="FILE", dest="write_baseline",
+                   help="Write current findings as a JSON baseline to FILE.")
+    a.add_argument("--ignore-file", metavar="FILE", dest="ignore_file",
+                   help="Suppress findings matching rules, path globs, or fingerprints in FILE.")
+    a.add_argument("--changed-since", metavar="REF", dest="changed_since",
+                   help="Audit only configuration files changed since git ref REF.")
 
     sub.add_parser("list-rules", help="List the rule catalog.")
     sub.add_parser("mcp-server", help="Run the stdio JSON-RPC 2.0 MCP server.")
@@ -72,8 +83,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             return serve_stdio()
         if args.command == "audit":
             try:
-                rep = audit_paths(args.paths, args.vendor)
-            except VendorError as exc:
+                rep = audit_paths(
+                    args.paths,
+                    args.vendor,
+                    baseline=args.baseline,
+                    write_baseline_path=args.write_baseline,
+                    ignore_file=args.ignore_file,
+                    changed_since=args.changed_since,
+                    fix=args.fix,
+                )
+            except (VendorError, ValueError) as exc:
                 sys.stderr.write("remmap-netconfig-audit: error: " + str(exc) + "\n")
                 return 1
             _write(render(rep, args.format), args.output)

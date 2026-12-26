@@ -573,7 +573,7 @@ class TestMCP(NoNetwork):
 
 class TestRules(NoNetwork):
     def test_rule_ids(self):
-        self.assertEqual(list(RULES), ["NET%03d" % i for i in range(19)])
+        self.assertEqual(list(RULES), ["NET%03d" % i for i in range(21)])
 
     def test_threshold(self):
         info = [Finding("NET015", "p", "m")]
@@ -589,3 +589,58 @@ class TestRules(NoNetwork):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOspfExtended(unittest.TestCase):
+    def test_ospf_broad_wildcard_cisco(self):
+        cfg = """!
+version 15.9
+router ospf 1
+ passive-interface default
+ area 0 authentication message-digest
+ network 0.0.0.0 255.255.255.255 area 0
+"""
+        _, findings = audit_text(cfg, "ios.cfg", "cisco-ios")
+        rules = {f.rule_id for f in findings}
+        self.assertIn("NET019", rules)
+
+    def test_ospf_broad_wildcard_frr(self):
+        cfg = """frr version 9.1
+router ospf
+ passive-interface default
+ area 0 authentication message-digest
+ network 0.0.0.0/0 area 0
+"""
+        _, findings = audit_text(cfg, "frr.conf", "frr")
+        rules = {f.rule_id for f in findings}
+        self.assertIn("NET019", rules)
+
+    def test_ospf_virtual_link_unauthenticated_and_authenticated(self):
+        bad = """!
+version 15.9
+router ospf 1
+ passive-interface default
+ area 0 authentication message-digest
+ area 1 virtual-link 192.0.2.2
+"""
+        _, findings = audit_text(bad, "ios.cfg", "cisco-ios")
+        self.assertIn("NET020", {f.rule_id for f in findings})
+
+        good = """!
+version 15.9
+router ospf 1
+ passive-interface default
+ area 0 authentication message-digest
+ area 1 virtual-link 192.0.2.2 authentication message-digest
+ area 1 virtual-link 192.0.2.2 message-digest-key 1 md5 7 0822455D0A16
+"""
+        _, findings_good = audit_text(good, "ios.cfg", "cisco-ios")
+        self.assertNotIn("NET020", {f.rule_id for f in findings_good})
+
+    def test_junos_virtual_link_unauthenticated(self):
+        cfg = """set protocols ospf area 0.0.0.1 virtual-link neighbor-id 192.0.2.2 transit-area 0.0.0.0
+set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 authentication md5 1 key "$9$abc"
+set protocols ospf area 0.0.0.0 interface lo0.0 passive
+"""
+        _, findings = audit_text(cfg, "junos.conf", "juniper-junos")
+        self.assertIn("NET020", {f.rule_id for f in findings})

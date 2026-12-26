@@ -200,6 +200,29 @@ def cisco_ospf(c: Ctx) -> None:
             c.add("NET006", "No OSPF interface is set as passive (ip ospf passive-interface).", ospf_ifaces[0].head.no)
 
 
+    # NET019: overly broad OSPF wildcard network statement
+    for b in procs:
+        for k in b.children:
+            if re.match(r"^network\s+0\.0\.0\.0(?:\s+255\.255\.255\.255|/0)\s+area\s+\S+", k.text):
+                c.add("NET019", "Overly broad OSPF network statement '%s' enables OSPF on all interfaces." % k.text, k.no)
+        # NET020: unauthenticated OSPF virtual-links
+        vlinks: dict[tuple[str, str], tuple[int, bool]] = {}
+        for k in b.children:
+            m = re.match(r"^area\s+(\S+)\s+virtual-link\s+(\S+)(?:\s+(.*))?$", k.text)
+            if not m:
+                continue
+            key = (m.group(1), m.group(2))
+            rest = m.group(3) or ""
+            prev_line, prev_auth = vlinks.get(key, (k.no, False))
+            authed = prev_auth or bool(
+                re.search(r"\b(authentication(\s+message-digest|\s+key-chain)?|message-digest-key)\b", rest)
+                and not re.search(r"\bauthentication\s+null\b", rest)
+            )
+            vlinks[key] = (prev_line, authed)
+        for (area_id, peer_ip), (ln_no, authed) in vlinks.items():
+            if not authed:
+                c.add("NET020", "OSPF virtual-link in area %s to %s has no cryptographic authentication." % (area_id, peer_ip), ln_no)
+
 # ---- BGP -----------------------------------------------------------------
 
 class Peer:
@@ -527,6 +550,28 @@ def frr_ospf(c: Ctx) -> None:
     for b in procs:
         if not any(k.text == "passive-interface default" for k in b.children):
             c.add("NET006", "'%s' does not set 'passive-interface default'." % b.head.text, b.head.no)
+    # NET019: overly broad OSPF wildcard network statement
+    for b in procs:
+        for k in b.children:
+            if re.match(r"^network\s+0\.0\.0\.0(?:\s+255\.255\.255\.255|/0)\s+area\s+\S+", k.text):
+                c.add("NET019", "Overly broad OSPF network statement '%s' enables OSPF on all interfaces." % k.text, k.no)
+        # NET020: unauthenticated OSPF virtual-links
+        vlinks: dict[tuple[str, str], tuple[int, bool]] = {}
+        for k in b.children:
+            m = re.match(r"^area\s+(\S+)\s+virtual-link\s+(\S+)(?:\s+(.*))?$", k.text)
+            if not m:
+                continue
+            key = (m.group(1), m.group(2))
+            rest = m.group(3) or ""
+            prev_line, prev_auth = vlinks.get(key, (k.no, False))
+            authed = prev_auth or bool(
+                re.search(r"\b(authentication(\s+message-digest|\s+key-chain)?|message-digest-key)\b", rest)
+                and not re.search(r"\bauthentication\s+null\b", rest)
+            )
+            vlinks[key] = (prev_line, authed)
+        for (area_id, peer_ip), (ln_no, authed) in vlinks.items():
+            if not authed:
+                c.add("NET020", "OSPF virtual-link in area %s to %s has no cryptographic authentication." % (area_id, peer_ip), ln_no)
 
 
 def frr_logging(c: Ctx) -> None:
@@ -586,6 +631,19 @@ def audit_junos(c: Ctx) -> None:
             add("NET006", "No OSPF interface is passive; JunOS has no passive default, so mark host-facing interfaces passive.",
                 ospf[0].no)
         del active
+        vl_lines = j.find(r"^protocols ospf3? area \S+ virtual-link neighbor-id \S+")
+        vl_map: dict[tuple[str, str], tuple[int, bool]] = {}
+        for ln in vl_lines:
+            m = re.match(r"^protocols ospf3? area (\S+) virtual-link neighbor-id (\S+)(?: (.*))?$", ln.text)
+            if not m:
+                continue
+            key = (m.group(1), m.group(2))
+            rest = m.group(3) or ""
+            prev_ln, prev_auth = vl_map.get(key, (ln.no, False))
+            vl_map[key] = (prev_ln, prev_auth or ("authentication" in rest))
+        for (area_id, nbr), (ln_no, authed) in vl_map.items():
+            if not authed:
+                add("NET020", "OSPF virtual-link in area %s to %s has no authentication." % (area_id, nbr), ln_no)
 
     # BGP groups and neighbors
     groups: dict[str, dict] = {}

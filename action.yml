@@ -1,5 +1,5 @@
 name: "RemMap Netconfig Audit"
-description: "Offline security audit of router and switch configurations (Cisco IOS/IOS XE, Cisco NX-OS, Arista EOS, Juniper JunOS, FRRouting) with SARIF output."
+description: "Offline router, switch, OSPF, and BGP config auditor for Cisco IOS/NX-OS, Arista EOS, Juniper Junos, and FRR with SARIF."
 author: "RemMap"
 branding:
   icon: "shield"

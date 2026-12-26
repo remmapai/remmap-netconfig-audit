@@ -112,8 +112,20 @@ RULES: dict[str, dict[str, str]] = {
     "NET018": {
         "severity": "warning",
         "title": "Management lines without an access filter",
-        "help": "Apply an access class (access-class) to VTY lines, or a loopback firewall filter on JunOS, "
-                "so only management networks can reach SSH.",
+        "help": "Apply an inbound access-class to VTY lines (or a loopback firewall filter on JunOS) "
+                "so management protocols are only reachable from dedicated management subnets.",
+    },
+    "NET019": {
+        "severity": "warning",
+        "title": "OSPF overly broad wildcard network statement",
+        "help": "Avoid 'network 0.0.0.0 255.255.255.255' or 'network 0.0.0.0/0' inside OSPF, which activates OSPF "
+                "on every interface including management and untrusted segments. Match specific prefixes or enable OSPF per interface.",
+    },
+    "NET020": {
+        "severity": "warning",
+        "title": "OSPF virtual-link without authentication",
+        "help": "OSPF virtual-links traverse transit areas as unicast packets and can be spoofed if unauthenticated. "
+                "Configure cryptographic authentication (message-digest/MD5 or key-chain) on every virtual-link.",
     },
 }
 

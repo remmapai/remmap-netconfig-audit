@@ -1,3 +1,14 @@
+> **Consolidated into flagship RemMap (`v0.11.0+`)**
+>
+> All rules (`NET001-NET030`) and detection logic from `remmap-netconfig-audit` now live in the unified flagship CLI: **[remmapai/remmap](https://github.com/remmapai/remmap)** (`network` module).
+>
+> Install & run:
+> ```bash
+> pip install remmap
+> remmap network <path>
+> ```
+> This standalone repository is archived for historical reference.
+
 # remmap-netconfig-audit
 
 [![CI](https://github.com/remmapai/remmap-netconfig-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/remmapai/remmap-netconfig-audit/actions/workflows/ci.yml)
